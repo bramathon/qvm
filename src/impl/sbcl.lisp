@@ -30,11 +30,25 @@
            (* 2 sb-vm:n-word-bits)))
        (shm-vector-header-size))))
 
+;; Likewise, static-vectors renamed its VECTOR-WIDETAG-AND-N-BITS to
+;; VECTOR-WIDETAG-AND-N-BYTES, so ask SBCL directly. SBCL itself renamed
+;; %VECTOR-WIDETAG-AND-N-BITS to %VECTOR-WIDETAG-AND-N-BITS-SHIFT (which
+;; returns log2 of the bit width) in 2.0.x; support both.
+(defun vector-widetag-and-n-bits (element-type)
+  "Return the widetag and the number of bits per element of a simple
+vector of ELEMENT-TYPE."
+  #+#.(cl:if (cl:find-symbol "%VECTOR-WIDETAG-AND-N-BITS-SHIFT" "SB-IMPL") '(and) '(or))
+  (multiple-value-bind (widetag shift)
+      (sb-impl::%vector-widetag-and-n-bits-shift element-type)
+    (values widetag (expt 2 shift)))
+  #-#.(cl:if (cl:find-symbol "%VECTOR-WIDETAG-AND-N-BITS-SHIFT" "SB-IMPL") '(and) '(or))
+  (sb-impl::%vector-widetag-and-n-bits element-type))
+
 (defun shm-vector-allocation-size (num-elements element-type)
   "Return the size, in octets, needed to store a simple-array of
 NUM-ELEMENTS ELEMENT-TYPE objects."
   (multiple-value-bind (widetag n-bits)
-      (static-vectors::vector-widetag-and-n-bits element-type)
+      (vector-widetag-and-n-bits element-type)
     (%allocation-size num-elements widetag n-bits)))
 
 (defun shm-vector-from-pointer (pointer num-elements element-type)
@@ -42,7 +56,7 @@ NUM-ELEMENTS ELEMENT-TYPE objects."
 ELEMENT-TYPE created at POINTER, and a finalizer that is called to
 clean up that vector."
   (multiple-value-bind (widetag n-bits)
-      (static-vectors::vector-widetag-and-n-bits element-type)
+      (vector-widetag-and-n-bits element-type)
     (declare (ignore n-bits))
     (setf (sb-sys:sap-ref-word pointer 0) widetag
           (sb-sys:sap-ref-word pointer sb-vm:n-word-bytes) (sb-vm:fixnumize num-elements))
